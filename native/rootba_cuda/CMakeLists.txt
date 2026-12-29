@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.22)
+project(rootba_native LANGUAGES CXX)
+
+set(ROOTBA_OPT_LEVEL 2 CACHE STRING "Integer from 0 to 3")
+if(NOT ROOTBA_OPT_LEVEL MATCHES "^[0-3]$")
+  message(FATAL_ERROR "ROOTBA_OPT_LEVEL must be 0 to 3")
+endif()
+set(strict -Wall -Wextra -Wpedantic -Werror -ffp-contract=off)
+set(sanitizers -fsanitize=address,undefined -fno-sanitize-recover=all)
+add_compile_options(-std=c++20 -O${ROOTBA_OPT_LEVEL})
+
+add_library(rootba_host SHARED rootba_host.cpp)
+target_compile_options(rootba_host PRIVATE ${strict} -fvisibility=hidden)
+add_library(rootba_host_v2 SHARED rootba_host_v2.cpp)
+target_compile_options(rootba_host_v2 PRIVATE ${strict} -fvisibility=hidden)
+add_executable(rootba_selftest rootba_selftest.cpp rootba_host.cpp)
+target_compile_options(rootba_selftest PRIVATE ${strict} -g1 ${sanitizers})
+target_link_options(rootba_selftest PRIVATE ${sanitizers})
+
+include(GNUInstallDirs)
+set(installed rootba_host rootba_host_v2)
+
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+  set(CMAKE_CUDA_ARCHITECTURES 86 89 120 CACHE STRING "")
+  enable_language(CUDA)
+  add_library(rootba_cuda SHARED rootba_cuda.cu)
+  target_compile_options(rootba_cuda PRIVATE -fmad=false -Xcompiler=-Wall,-Wextra,-Werror,-ffp-contract=off)
+  # Both libraries export the ABI v1 symbols: never link them into one binary.
+  add_library(rootba_cuda_v4 SHARED rootba_cuda_v4.cu)
+  target_compile_options(rootba_cuda_v4 PRIVATE -fmad=false -Xcompiler=-Wall,-Wextra,-Werror,-ffp-contract=off)
+  list(APPEND installed rootba_cuda rootba_cuda_v4)
+endif()
+
+install(TARGETS ${installed} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES rootba_abi.h rootba_abi_v2.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
